@@ -9,7 +9,7 @@ namespace Fiorella_BackEnd_MVC.ViewModels.Product
         [Required]
         public string Description { get; set; }
         [Required]
-        public decimal Price { get; set; }
+        public int Price { get; set; }
         [Required]
         public List<IFormFile> Images { get; set; }
         public int CategoryId { get; set; }

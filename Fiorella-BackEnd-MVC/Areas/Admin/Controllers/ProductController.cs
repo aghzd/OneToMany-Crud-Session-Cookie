@@ -1,4 +1,6 @@
-﻿using Fiorella_BackEnd_MVC.Data;
+﻿using Azure.Core;
+using Fiorella_BackEnd_MVC.Data;
+using Fiorella_BackEnd_MVC.Models;
 using Fiorella_BackEnd_MVC.ViewModels.Product;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
@@ -10,9 +12,11 @@ namespace Fiorella_BackEnd_MVC.Areas.Admin.Controllers
     public class ProductController : Controller
     {
         private readonly AppDbContext _context;
-        public ProductController(AppDbContext context)
+        private readonly IWebHostEnvironment _env;
+        public ProductController(AppDbContext context,IWebHostEnvironment env)
         {
             _context = context;
+            _env = env;
         }
         [HttpGet]
         public async Task<IActionResult> Index()
@@ -44,7 +48,7 @@ namespace Fiorella_BackEnd_MVC.Areas.Admin.Controllers
         }
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Create(ProductVM model)
+        public async Task<IActionResult> Create(ProductCreateVM request)
         {
             if (!ModelState.IsValid)
             {
@@ -54,9 +58,69 @@ namespace Fiorella_BackEnd_MVC.Areas.Admin.Controllers
                     Value = c.Id.ToString(),
                     Text = c.Name
                 }).ToList();
-                return View(model);
+                return View(request);
             }
+
+            foreach (var item in request.Images)
+            {
+                if (!item.ContentType.Contains("image/"))
+                {
+                    ModelState.AddModelError("UploadImages", "File type must be image");
+                    return View();
+                }
+            }
+            List<ProductImage> productImages = new();
+
+            foreach (var item in request.Images)
+            {
+                string fileName = Guid.NewGuid().ToString() + "_" + item.FileName;
+                string filePath = Path.Combine(_env.WebRootPath, "img", fileName);
+
+                using FileStream stream = new(filePath, FileMode.Create);
+                await item.CopyToAsync(stream);
+
+                productImages.Add(new ProductImage
+                {
+                    Image = fileName
+                });
+
+            }
+            productImages.FirstOrDefault().IsMain = true;
+
+            var product = new Product
+            {
+                Name = request.Name,
+                Description = request.Description,
+                Price = request.Price,
+                CategoryId = request.CategoryId,
+                Images = productImages
+            };
+            await _context.Products.AddAsync(product);
+            await _context.SaveChangesAsync();
             return RedirectToAction(nameof(Index));
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> Detail(int id)
+        {
+            var product = await _context.Products
+                                        .Include(m => m.Category)
+                                        .Include(m => m.Images)
+                                        .FirstOrDefaultAsync(m => m.Id == id);
+            if (product == null) return NotFound();
+            var model = new ProductDetailVM
+            {
+                Name = product.Name,
+                Price = product.Price,
+                CategoryName = product.Category.Name,
+                Description = product.Description,
+                Images = product.Images.Select(i => new ProductImageVM
+                {
+                    Image = i.Image,
+                    IsMain = i.IsMain
+                }).ToList()
+            };
+            return View(model);
         }
     }
 }
