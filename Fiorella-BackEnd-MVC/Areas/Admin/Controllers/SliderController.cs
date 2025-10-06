@@ -1,0 +1,96 @@
+﻿using Fiorella_BackEnd_MVC.Data;
+using Fiorella_BackEnd_MVC.Models;
+using Fiorella_BackEnd_MVC.ViewModels.Slider;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Fiorella_BackEnd_MVC.Areas.Admin.Controllers
+{
+    [Area("Admin")]
+    public class SliderController : Controller
+    {
+        private readonly AppDbContext _context;
+        private readonly IWebHostEnvironment _env;
+        public SliderController(AppDbContext context,
+                                IWebHostEnvironment env)
+        {
+            _context = context;
+            _env = env;
+        }
+        public async Task<IActionResult> Index()
+        {
+            IEnumerable<SliderVM> sliders = await _context.Sliders.Select(s => new SliderVM
+            {
+                Id = s.Id,
+                Image = s.Image
+            }).ToListAsync();
+            return View(sliders);
+        }
+        [HttpGet]
+        public async Task<IActionResult> Detail(int id)
+        {
+            var slider = await _context.Sliders.FindAsync(id);
+            if (slider == null) return NotFound();
+            var result = new SliderVM
+            {
+                Image = slider.Image
+            };
+            return View(result);
+        }
+        [HttpGet]
+        public IActionResult Create()
+        {
+            return View();
+        }
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Create(SliderCreateVM request)
+        {
+            if (!ModelState.IsValid)
+            {
+                return View();
+            }
+
+            foreach (var item in request.UploadImages)
+            {
+                if (!item.ContentType.Contains("image/"))
+                {
+                    ModelState.AddModelError("UploadImages", "File type must be image");
+                    return View();
+                }
+            }
+
+            foreach (var item in request.UploadImages)
+            {
+                string fileName = Guid.NewGuid().ToString() + "_" + item.FileName;
+                string filePath = Path.Combine(_env.WebRootPath, "img", fileName);
+
+                using FileStream stream = new(filePath, FileMode.Create);
+                await item.CopyToAsync(stream);
+
+                await _context.Sliders.AddAsync(new Slider
+                {
+                    Image = fileName
+                });
+            }
+
+            await _context.SaveChangesAsync();
+
+            return RedirectToAction(nameof(Index));
+        }
+        [HttpPost]
+        public async Task<IActionResult> Delete(int id)
+        {
+            var slider = await _context.Sliders.FindAsync(id);
+            if (slider == null) return NotFound();
+            string filePath = Path.Combine(_env.WebRootPath, "img", slider.Image);
+            if (System.IO.File.Exists(filePath))
+            {
+                System.IO.File.Delete(filePath);
+            }
+            _context.Sliders.Remove(slider);
+            await _context.SaveChangesAsync();
+            return Ok();
+        }
+    }
+}
